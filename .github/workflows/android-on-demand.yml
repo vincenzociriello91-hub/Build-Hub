@@ -1,0 +1,76 @@
+name: Compilazione Android su richiesta
+on:
+  workflow_dispatch:
+    inputs:
+      expected_package:
+        description: "Identità del pacchetto da verificare"
+        required: true
+        type: string
+      expected_version_code:
+        description: "Versione numerica attesa"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: build-hub-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  unsigned-apk:
+    if: github.actor == github.repository_owner && startsWith(github.ref, 'refs/heads/build/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Gate del candidato
+        env:
+          PACKAGE: ${{ inputs.expected_package }}
+          VERSION: ${{ inputs.expected_version_code }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PACKAGE" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]]
+          [[ "$VERSION" =~ ^[1-9][0-9]{0,9}$ ]]
+          test -d workspace/project
+          test -f workspace/project/settings.gradle.kts || test -f workspace/project/settings.gradle
+          if git ls-files workspace/ | grep -Ei '(^|/)(\.env($|\.)|local\.properties$|.*\.(jks|keystore|p12|pfx|pem|key)$|google-services\.json$|.*(secret|credential|token)[^/]*\.(json|txt|properties)$|reports?/|rapporti/)'; then
+            echo "File non ammessi: fermare e verificare il candidato"
+            exit 1
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Compila senza firma
+        working-directory: workspace/project
+        run: gradle --no-daemon :app:testReleaseUnitTest :app:assembleRelease
+      - name: Verifica il prodotto
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.expected_package }}
+          VERSION: ${{ inputs.expected_version_code }}
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          mapfile -t apks < <(find workspace/project/app/build/outputs/apk/release -type f -name '*-unsigned.apk')
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" output/candidate-unsigned.apk
+          unzip -tq output/candidate-unsigned.apk
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          "$BT/aapt2" dump badging output/candidate-unsigned.apk > output/badging.txt
+          grep -F "package: name='$PACKAGE' versionCode='$VERSION'" output/badging.txt
+          ! grep -q '^application-debuggable' output/badging.txt
+          if "$BT/apksigner" verify output/candidate-unsigned.apk; then exit 1; fi
+          (cd output && sha256sum candidate-unsigned.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-android-candidate
+          path: output/
+          retention-days: 1
+          if-no-files-found: error
