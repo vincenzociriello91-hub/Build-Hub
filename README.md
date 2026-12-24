@@ -14,3 +14,8 @@
 
 ## Diario
 - 24 dicembre 2026: creato il deposito pubblico, inizialmente con la sola documentazione. La procedura di compilazione e verifica verrà configurata e collaudata su richiesta.
+
+- 24 dicembre 2026: predisposta la prima procedura Android manuale. Non sono state lanciate compilazioni automatiche o pubblicati APK.
+
+## Per chi prepara una compilazione
+Il modello Android in `.github/workflows/android-on-demand.yml` parte solo su richiesta dell'account proprietario, da un ramo `build/` con un progetto Gradle compatibile in `workspace/project`. Prima di caricare qualsiasi file è obbligatorio controllare localmente che i contenuti siano pubblicabili; il filtro dei nomi in CI è solo una protezione aggiuntiva, non prova l'assenza di dati privati. Il modello produce un candidato non firmato, controlla il pacchetto e la versione, non pubblica release e non usa chiavi private. Gli artefatti temporanei hanno durata di un giorno. Il primo collaudo effettivo avverrà con un progetto richiesto e autorizzato; altri tipi di programmi richiederanno un modello appropriato.
